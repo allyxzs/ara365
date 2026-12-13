@@ -1,0 +1,59 @@
+#!/bin/sh
+# Lançador do ARA 365 — Geometria riemanniana em Octave.
+# Acha o octave-cli em $OCTAVE, ~/octave-ara365 (toolchain extraída
+# localmente, sem instalação global) ou no PATH. O Octave não traz
+# servidor HTTP: "serve" usa o despachante Python em src/web.py,
+# que só entrega respostas calculadas pelo núcleo Octave.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export ARA365_HOME="$DIR"
+# Saída determinística: ponto decimal interno, pt-BR formatado no núcleo.
+LC_ALL=C
+export LC_ALL
+
+if [ "$1" = "serve" ]; then
+  shift
+  PORTA=3650
+  if [ "$1" = "--port" ] && [ -n "$2" ]; then PORTA="$2";
+  elif [ -n "$1" ]; then echo "Uso: ./bin/ara365 serve [--port 3650]" >&2; exit 1; fi
+  PYTHON_BIN=$(command -v python3 2>/dev/null || echo /usr/bin/python3)
+  exec "$PYTHON_BIN" "$DIR/src/web.py" "$PORTA"
+fi
+
+OCTAVE_BIN=""
+# Casa do usuário mesmo com ambiente vazio (env -i).
+CASA=${HOME:-}
+if [ -z "$CASA" ]; then
+  CASA=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)
+fi
+for h in "$CASA" "$(CDPATH= cd -- "$DIR/../.." && pwd)" /home/*; do
+  if [ -z "$OCTAVE_BIN" ] && [ -n "$h" ] && [ -x "$h/octave-ara365/usr/bin/octave-cli" ]; then
+    OCTAVE_BIN="$h/octave-ara365/usr/bin/octave-cli"
+    RAIZ_OCT="$h/octave-ara365"
+    OCTAVE_HOME="$RAIZ_OCT/usr"
+    export OCTAVE_HOME
+    LD_LIBRARY_PATH="$RAIZ_OCT/usr/lib/x86_64-linux-gnu:$RAIZ_OCT/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    for d in "$RAIZ_OCT"/usr/lib/x86_64-linux-gnu/octave/*/; do
+      [ -d "$d" ] && LD_LIBRARY_PATH="$d:$LD_LIBRARY_PATH"
+    done
+    export LD_LIBRARY_PATH
+  fi
+done
+if [ -n "${OCTAVE:-}" ] && [ -x "$OCTAVE" ]; then
+  OCTAVE_BIN="$OCTAVE"
+fi
+if [ -z "$OCTAVE_BIN" ] && command -v octave-cli >/dev/null 2>&1; then
+  OCTAVE_BIN=$(command -v octave-cli)
+fi
+if [ -z "$OCTAVE_BIN" ] && command -v octave >/dev/null 2>&1; then
+  OCTAVE_BIN=$(command -v octave)
+fi
+if [ -z "$OCTAVE_BIN" ]; then
+  echo "Erro: octave-cli não encontrado (procurei \$OCTAVE, ~/octave-ara365 e PATH)." >&2
+  echo "Instale com: sudo apt-get install -y octave" >&2
+  exit 1
+fi
+
+OCTAVE_HISTFILE=/dev/null
+export OCTAVE_HISTFILE
+exec "$OCTAVE_BIN" --no-gui --quiet --no-init-file --no-site-file \
+  "$DIR/src/main365.m" "$@"
